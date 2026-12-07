@@ -1,0 +1,21 @@
+{
+  "name": "@repo/jobs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./queues": "./src/queues.ts"
+  },
+  "dependencies": {
+    "@repo/redis": "workspace:*",
+    "bullmq": "^6.7.13",
+    "ioredis": "^6.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.4.1",
+    "typescript": "7.0.2"
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit"
+  }
+}

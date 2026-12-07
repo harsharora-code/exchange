@@ -1,0 +1,26 @@
+{
+  "name": "@repo/redis",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./src/client.ts",
+    "./orders": "./src/orders.ts",
+    "./results": "./src/results.ts",
+    "./streams": "./src/streams.ts",
+    "./market": "./src/market.ts"
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "tsx --test tests/queue.test.ts tests/results.test.ts"
+  },
+  "dependencies": {
+    "redis": "6.4.0",
+    "dotenv": "^17.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "26.4.1",
+    "tsx": "^4.21.0",
+    "typescript": "7.0.2"
+  }
+}

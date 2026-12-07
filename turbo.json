@@ -1,12 +1,41 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "tui",
+  "globalEnv": [
+    "AUTH_DB_PATH",
+    "APP_ORIGIN",
+    "DATABASE_URL",
+    "REDIS_URL",
+    "REDIS_NAMESPACE",
+    "DEMO_FUNDING_ENABLED",
+    "WEBSOCKET_HOST",
+    "WEBSOCKET_PORT",
+    "NODE_ENV"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
+    "@repo/db#build": {
+      "inputs": ["$TURBO_DEFAULT$", "../../.env"],
+      "outputs": ["src/generated/**"]
+    },
+    "engine#build": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "result-consumer#build": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "websocket#build": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "db-worker#build": { "dependsOn": ["^build"], "outputs": [] },
+    "background-worker#build": { "dependsOn": ["^build"], "outputs": [] },
     "lint": {
       "dependsOn": ["^lint"]
     },
@@ -14,6 +43,7 @@
       "dependsOn": ["^check-types"]
     },
     "dev": {
+      "dependsOn": ["^build"],
       "cache": false,
       "persistent": true
     }

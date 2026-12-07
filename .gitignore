@@ -1,38 +1,80 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # Dependencies
-node_modules
+node_modules/
 .pnp
-.pnp.js
+.pnp.*
 
 # Local env files
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env*
+!.env.example
+!.env.*.example
 
 # Testing
-coverage
+coverage/
+.nyc_output/
+.test-results/
+test-results/
+playwright-report/
+blob-report/
+
+# Local testing, setup and personal guides
+[Tt][Ee][Ss][Tt][Ii][Nn][Gg].md
+[Gg][Uu][Ii][Dd][Ee].md
+LOCAL_*.md
+local_*.md
+local-*.md
+*_GUIDE.md
+*-guide.md
 
 # Turbo
-.turbo
+.turbo/
 
 # Vercel
-.vercel
+.vercel/
 
 # Build Outputs
 .next/
 out/
-build
-dist
+build/
+dist/
+next-env.d.ts
+*.tsbuildinfo
+packages/db/src/generated/
 
-
-# Debug
+# Logs and temporary files
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+logs/
+*.tmp
+*.temp
 
-# Misc
-.DS_Store
+# Local application data and database files
+.data/
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db
+*.db-*
+*.rdb
+*.aof
+appendonlydir/
+
+# Private certificates and keys
 *.pem
+*.key
+*.p12
+*.pfx
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.history/
+*.swp
+*.swo
+*~

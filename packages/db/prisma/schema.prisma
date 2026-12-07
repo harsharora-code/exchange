@@ -1,0 +1,283 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Trading identities use the same UUID as the existing SQLite-auth user.
+// Credentials and sessions remain in the existing auth store.
+model TradingUser {
+  id            String            @id @db.Uuid
+  kind          UserKind          @default(CUSTOMER)
+  balances      Balance[]
+  orders        Order[]
+  engineUpdates UserEngineEvent[]
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@unique([id, kind])
+}
+
+model Asset {
+  code         String    @id @db.VarChar(12)
+  name         String
+  decimals     Int
+  active       Boolean   @default(true)
+  baseMarkets  Market[]  @relation("BaseAsset")
+  quoteMarkets Market[]  @relation("QuoteAsset")
+  balances     Balance[]
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+}
+
+model Market {
+  id                String   @id @db.VarChar(40)
+  baseAssetCode     String   @db.VarChar(12)
+  quoteAssetCode    String   @db.VarChar(12)
+  baseAsset         Asset    @relation("BaseAsset", fields: [baseAssetCode], references: [code], onDelete: Restrict)
+  quoteAsset        Asset    @relation("QuoteAsset", fields: [quoteAssetCode], references: [code], onDelete: Restrict)
+  priceIncrement    Decimal  @db.Decimal(38, 18)
+  quantityIncrement Decimal  @db.Decimal(38, 18)
+  minOrderValue     Decimal  @db.Decimal(38, 18)
+  active            Boolean  @default(true)
+  orders            Order[]
+  trades            Trade[]
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([baseAssetCode, quoteAssetCode])
+}
+
+model Balance {
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @db.Uuid
+  // The composite FK prevents a customer balance from posing as a system account.
+  userKind      UserKind      @default(CUSTOMER)
+  user          TradingUser   @relation(fields: [userId, userKind], references: [id, kind], onDelete: Restrict)
+  assetCode     String        @db.VarChar(12)
+  asset         Asset         @relation(fields: [assetCode], references: [code], onDelete: Restrict)
+  available     Decimal       @default(0) @db.Decimal(38, 18)
+  reserved      Decimal       @default(0) @db.Decimal(38, 18)
+  version       Int           @default(0)
+  reservations  Reservation[]
+  ledgerEntries LedgerEntry[]
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, assetCode])
+}
+
+model Order {
+  id             String          @id @default(uuid()) @db.Uuid
+  userId         String          @db.Uuid
+  user           TradingUser     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  marketId       String          @db.VarChar(40)
+  market         Market          @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  side           OrderSide
+  type           OrderType
+  status         OrderStatus     @default(PENDING)
+  price          Decimal?        @db.Decimal(38, 18)
+  quantity       Decimal         @db.Decimal(38, 18)
+  filledQuantity Decimal         @default(0) @db.Decimal(38, 18)
+  postOnly       Boolean         @default(false)
+  idempotencyKey String          @db.Uuid
+  // Store a canonical request hash to reject reuse of a key with different input.
+  requestHash    String          @db.VarChar(64)
+  // Assigned by your ordered command processor, not by browser timestamps.
+  sequence       BigInt?         @unique
+  reason         String?         @db.VarChar(64)
+  commands       EngineCommand[]
+  reservation    Reservation?
+  makerTrades    Trade[]         @relation("MakerOrder")
+  takerTrades    Trade[]         @relation("TakerOrder")
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([marketId, status, side, price, sequence])
+}
+
+model Reservation {
+  orderId         String   @id @db.Uuid
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  balanceId       String   @db.Uuid
+  balance         Balance  @relation(fields: [balanceId], references: [id], onDelete: Restrict)
+  originalAmount  Decimal  @db.Decimal(38, 18)
+  remainingAmount Decimal  @db.Decimal(38, 18)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([balanceId])
+}
+
+model Trade {
+  id                String             @id @default(uuid()) @db.Uuid
+  // Stable execution ordering, including multiple fills with the same timestamp.
+  ordinal           BigInt             @unique @default(autoincrement())
+  marketId          String             @db.VarChar(40)
+  market            Market             @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  makerOrderId      String             @db.Uuid
+  makerOrder        Order              @relation("MakerOrder", fields: [makerOrderId], references: [id], onDelete: Restrict)
+  takerOrderId      String             @db.Uuid
+  takerOrder        Order              @relation("TakerOrder", fields: [takerOrderId], references: [id], onDelete: Restrict)
+  price             Decimal            @db.Decimal(38, 18)
+  quantity          Decimal            @db.Decimal(38, 18)
+  ledgerTransaction LedgerTransaction?
+  createdAt         DateTime           @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@index([marketId, createdAt])
+  @@index([marketId, ordinal])
+  @@index([makerOrderId])
+  @@index([takerOrderId])
+}
+
+model LedgerTransaction {
+  id        String        @id @default(uuid()) @db.Uuid
+  key       String        @unique
+  kind      LedgerKind
+  tradeId   String?       @unique @db.Uuid
+  trade     Trade?        @relation(fields: [tradeId], references: [id], onDelete: Restrict)
+  entries   LedgerEntry[]
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+}
+
+// Signed transfers between the AVAILABLE/RESERVED buckets of asset balances.
+// Entries for one transaction must sum to zero separately for each asset.
+model LedgerEntry {
+  id            BigInt            @id @default(autoincrement())
+  transactionId String            @db.Uuid
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  balanceId     String            @db.Uuid
+  balance       Balance           @relation(fields: [balanceId], references: [id], onDelete: Restrict)
+  bucket        BalanceBucket
+  amount        Decimal           @db.Decimal(38, 18)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([transactionId])
+  @@index([balanceId, createdAt])
+}
+
+enum UserKind {
+  CUSTOMER
+  SYSTEM
+}
+
+enum OrderSide {
+  BUY
+  SELL
+}
+
+enum OrderType {
+  LIMIT
+  MARKET
+}
+
+enum OrderStatus {
+  PENDING
+  OPEN
+  PARTIALLY_FILLED
+  FILLED
+  CANCELLED
+  REJECTED
+}
+
+enum BalanceBucket {
+  AVAILABLE
+  RESERVED
+}
+
+enum LedgerKind {
+  FUNDING
+  RESERVATION
+  RELEASE
+  TRADE
+  FEE
+  ADJUSTMENT
+}
+
+// Durable commands are committed with the order. Redis is a wake-up queue.
+model EngineCommand {
+  id          BigInt            @id @default(autoincrement())
+  key         String            @unique
+  type        EngineCommandType
+  orderId     String            @db.Uuid
+  order       Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  processedAt DateTime?         @db.Timestamptz(3)
+  queuedAt    DateTime?         @db.Timestamptz(3)
+  plannedAt   DateTime?         @db.Timestamptz(3)
+  plan        Json?
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+  result      EngineEvent?
+
+  @@index([processedAt, id])
+}
+
+// Local test inbox; no external mail service is configured.
+model LocalEmail {
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String   @unique
+  userId    String   @db.Uuid
+  subject   String
+  body      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([userId, createdAt])
+}
+
+model BackgroundRun {
+  id        String   @id
+  count     Int      @default(0)
+  lastRunAt DateTime @db.Timestamptz(3)
+}
+
+model EngineState {
+  id       String @id
+  sequence BigInt @default(0)
+}
+
+// Transactional outbox: the result snapshot commits with settlement and ack.
+model EngineEvent {
+  sequence    BigInt        @id
+  commandId   BigInt        @unique
+  command     EngineCommand @relation(fields: [commandId], references: [id], onDelete: Restrict)
+  payload     Json
+  redisId     String?
+  publishedAt DateTime?     @db.Timestamptz(3)
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+
+  receipts    ResultReceipt[]
+  userUpdates UserEngineEvent[]
+
+  @@index([publishedAt, sequence])
+}
+
+enum EngineCommandType {
+  PROCESS_ORDER
+  CANCEL_ORDER
+}
+
+// Delivery bookkeeping and private projections; never financial settlement.
+model ResultReceipt {
+  consumerGroup String      @db.VarChar(80)
+  eventId       String      @db.VarChar(64)
+  sequence      BigInt
+  event         EngineEvent @relation(fields: [sequence], references: [sequence], onDelete: Restrict)
+  payloadHash   String      @db.VarChar(64)
+  processedAt   DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@id([consumerGroup, eventId])
+  @@unique([consumerGroup, sequence])
+}
+
+model UserEngineEvent {
+  id        BigInt      @id @default(autoincrement())
+  userId    String      @db.Uuid
+  user      TradingUser @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sequence  BigInt
+  event     EngineEvent @relation(fields: [sequence], references: [sequence], onDelete: Restrict)
+  eventId   String      @db.VarChar(64)
+  payload   Json
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([userId, sequence])
+  @@index([userId, id])
+}
