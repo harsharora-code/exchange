@@ -42,6 +42,16 @@ export function createPublicMarketHub(prisma: PrismaClient, pollMs?: number) {
       if (subscriber?.isOpen) subscriber.destroy();
       subscriber = await subscribeMarketMessages(
         (message) => {
+          if (
+            message.type === "REFERENCE_TICKER" ||
+            message.type === "REFERENCE_CANDLE"
+          ) {
+            const frame = JSON.stringify(message);
+            for (const topic of topics.values())
+              if (topic.query.marketId === message.marketId)
+                for (const peer of topic.peers) send(peer, frame);
+            return;
+          }
           for (const topic of topics.values())
             if (
               message.type === "MARKET_CLOCK" ||

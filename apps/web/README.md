@@ -25,7 +25,7 @@ Open `http://localhost:3000`. Create an account through `/signup`; there is no s
 - `/settings`: authenticated profile editing and logout.
 - Dark/light themes, keyboard market search (`Ctrl/Cmd+K`), accessible Radix dialogs and tabs, mobile layouts, loading/error/empty states.
 
-The chart, public order book, prices, volumes and recent trades reflect this exchange's committed orders and executions. Markets without executions show no last price and no generated candles. `lib/exchange/market-data.ts` contains asset display metadata and formatting helpers only. These are exchange-local prices; external exchange prices and market capitalization are not supplied.
+The order book, last exchange trade, volumes and recent trades reflect this exchange's committed orders and executions. Markets without executions show no exchange price and no locally generated candles. The chart also offers a separate Kraken Spot USD reference feed; it is clearly labeled and never supplies prices to the local order book, matching engine, order form or balances.
 
 ## Exchange integration
 
@@ -98,14 +98,16 @@ Local HTTP development defaults to `ws://<localhost-or-127.0.0.1>:3001/ws`. HTTP
 
 ## Public market data
 
-Apply migrations with `bun run db:deploy` and regenerate with `bun run db:generate`, then start `bun run dev:exchange`. No external API key or extra worker is required. `packages/db/src/market-data.ts` reads one RepeatableRead view of the global engine sequence, active market rules, aggregated OPEN/PARTIALLY_FILLED limit orders, and executed trades. It never reads balances, user inboxes or raw private engine-result payloads.
+Apply migrations with `bun run db:deploy` and regenerate with `bun run db:generate`, then start `bun run dev:exchange`. No external API key is required. `packages/db/src/market-data.ts` reads one RepeatableRead view of the global engine sequence, active market rules, aggregated OPEN/PARTIALLY_FILLED limit orders, and executed trades. It never reads balances, user inboxes or raw private engine-result payloads.
 
-| Endpoint | Response |
-| --- | --- |
-| `GET /api/market-data` | `{ data: MARKET_SNAPSHOT }` with all active ticker statistics, up to 100 markets |
-| `GET /api/market-data?marketId=BTC_USDC&interval=15m` | One market's ticker, up to 50 levels per side, 50 recent trades and 200 candles |
-| `ws://127.0.0.1:3001/market-data` | Guest ticker subscription; send the allowed frontend Origin header in Postman |
-| `ws://127.0.0.1:3001/market-data?marketId=BTC_USDC&interval=15m&group=0.1` | Full replacement market snapshots with optional price grouping |
+| Endpoint                                                                   | Response                                                                         |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `GET /api/market-data`                                                     | `{ data: MARKET_SNAPSHOT }` with all active ticker statistics, up to 100 markets |
+| `GET /api/market-data?marketId=BTC_USDC&interval=15m`                      | One market's ticker, up to 50 levels per side, 50 recent trades and 200 candles  |
+| `ws://127.0.0.1:3001/market-data`                                          | Guest ticker subscription; send the allowed frontend Origin header in Postman    |
+| `ws://127.0.0.1:3001/market-data?marketId=BTC_USDC&interval=15m&group=0.1` | Full replacement market snapshots with optional price grouping                   |
+
+For a selected market, `GET /api/reference-market?marketId=BTC_USDC&interval=1H` loads reference candles and price from Kraken Spot's public USD market. The background worker subscribes to Kraken's public ticker and OHLC WebSocket feeds and relays updates over Redis Pub/Sub to the public market-data WebSocket. Reference markets are USD pairs corresponding to this app's USDC markets; that USD quote does not mean a USD/USDC conversion is applied. External prices are informational and are never persisted or used for local trading. If a Kraken pair is unavailable, the reference chart shows it as unavailable while local market data continues to work.
 
 Intervals are exactly `15m`, `1H`, `4H`, `1D`; default `1H`. Grouping defaults to the price increment, must be positive and an exact multiple of it. Bids group downward and asks upward using exact SQL integer division/remainders. Levels include `[price, remainingQuantity, cumulativeQuantity]`, best first; clicking a grouped level supplies its exact decimal price to the form. Taker BUY/SELL determines public trade color. Public trades expose trade ID/ordinal, price, quantity, side and time, with no user/order identities or request correlation. Unknown/repeated query parameters are rejected. Unknown/inactive markets return HTTP 404; invalid intervals/grouping return 400. Monetary values remain decimal strings.
 

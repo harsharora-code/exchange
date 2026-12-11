@@ -1,3 +1,5 @@
+import type { ReferenceMarketSnapshot } from "./reference-market-types";
+
 /** Public contracts contain no user IDs, order IDs, balances or request keys. */
 export const candleIntervals = {
   "15m": 900,
@@ -65,4 +67,6 @@ export type PublicMarketSnapshot = {
   book: { bids: PublicBookLevel[]; asks: PublicBookLevel[] } | null;
   trades: PublicTrade[];
   candles: PublicCandle[];
+  /** External reference data is displayed separately and never used for matching. */
+  reference?: ReferenceMarketSnapshot | null;
 };

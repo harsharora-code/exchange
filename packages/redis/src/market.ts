@@ -18,7 +18,12 @@ export async function subscribeMarketMessages(
         const message = JSON.parse(raw);
         if (
           message?.version === 1 &&
-          ["MARKET_SNAPSHOT", "MARKET_CLOCK"].includes(message.type)
+          [
+            "MARKET_SNAPSHOT",
+            "MARKET_CLOCK",
+            "REFERENCE_TICKER",
+            "REFERENCE_CANDLE",
+          ].includes(message.type)
         )
           onMessage(message);
       } catch {}

@@ -12,7 +12,8 @@
   "dependencies": {
     "@repo/db": "workspace:*",
     "@repo/redis": "workspace:*",
-    "@repo/jobs": "workspace:*"
+    "@repo/jobs": "workspace:*",
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "tsx": "^4.21.0",

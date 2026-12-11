@@ -31,7 +31,23 @@ export function useMarketFeed(query: Partial<MarketQuery> = {}) {
             { cache: "no-store", signal },
           );
           if (!response.ok) throw new Error("Unable to load market data");
-          return (await response.json()).data as PublicMarketSnapshot;
+          const snapshot = (await response.json()).data as PublicMarketSnapshot;
+          const marketId = query.marketId;
+          if (!marketId) return snapshot;
+          try {
+            const referenceResponse = await fetch(
+              `/api/reference-market?marketId=${encodeURIComponent(marketId)}&interval=${encodeURIComponent(query.interval ?? "1H")}`,
+              { cache: "no-store", signal },
+            );
+            if (referenceResponse.ok) {
+              snapshot.reference = (await referenceResponse.json()).data;
+            } else {
+              snapshot.reference = null;
+            }
+          } catch {
+            snapshot.reference = null;
+          }
+          return snapshot;
         },
         createSocket() {
           const configured = process.env.NEXT_PUBLIC_MARKET_DATA_URL;

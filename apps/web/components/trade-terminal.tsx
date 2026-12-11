@@ -181,6 +181,10 @@ function OrderBook({
 
 export function TradeTerminal({ market }: { market: Market }) {
   const [interval, setInterval] = useState<CandleInterval>("1H");
+  const [chartSource, setChartSource] = useState<"exchange" | "reference">(
+    "exchange",
+  );
+  const [clock, setClock] = useState(Date.now());
   const [group, setGroup] = useState("");
   const [selectedPrice, setSelectedPrice] = useState<{ value: string } | null>(
     null,
@@ -199,7 +203,18 @@ export function TradeTerminal({ market }: { market: Market }) {
     feed.data?.tickers[0] ??
     catalog.markets.find((item) => item.id === market.id)?.ticker ??
     null;
-  const candle = feed.data?.candles.at(-1);
+  const reference = feed.data?.reference;
+  const referenceIsStale =
+    !reference || clock - Date.parse(reference.asOf) > 30_000;
+  const chartCandles =
+    chartSource === "reference"
+      ? (reference?.candles ?? [])
+      : (feed.data?.candles ?? []);
+  const candle = chartCandles.at(-1);
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 5_000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     try {
       setFavorite(
@@ -360,7 +375,13 @@ export function TradeTerminal({ market }: { market: Market }) {
                 <TabsTrigger value="info">Market info</TabsTrigger>
               </TabsList>
               <div className="chart-panel-actions">
-                <span className="sample-label">EXCHANGE TRADES</span>
+                <span className="sample-label">
+                  {chartSource === "exchange"
+                    ? "EXCHANGE TRADES"
+                    : referenceIsStale
+                      ? "KRAKEN REFERENCE · STALE"
+                      : "KRAKEN REFERENCE · USD"}
+                </span>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -373,6 +394,21 @@ export function TradeTerminal({ market }: { market: Market }) {
             </div>
             <TabsContent value="chart">
               <div className="chart-toolbar">
+                <div className="timeframes" aria-label="Chart price source">
+                  <button
+                    onClick={() => setChartSource("exchange")}
+                    className={chartSource === "exchange" ? "active" : ""}
+                  >
+                    Exchange
+                  </button>
+                  <button
+                    onClick={() => setChartSource("reference")}
+                    className={chartSource === "reference" ? "active" : ""}
+                  >
+                    Kraken USD
+                  </button>
+                </div>
+                <span className="toolbar-divider" />
                 <div className="timeframes">
                   {(["15m", "1H", "4H", "1D"] as const).map((value) => (
                     <button
@@ -394,9 +430,18 @@ export function TradeTerminal({ market }: { market: Market }) {
                 />
               </div>
               <div className="chart-legend">
-                <strong>{market.symbol}/USDC</strong>
+                <strong>
+                  {chartSource === "reference"
+                    ? (reference?.providerSymbol ?? `${market.symbol}/USD`)
+                    : `${market.symbol}/USDC`}
+                </strong>
                 <span>·</span>
                 <span>{interval}</span>
+                {chartSource === "reference" && (
+                  <span className={referenceIsStale ? "negative" : "positive"}>
+                    {referenceIsStale ? "Reference stale" : "Kraken Spot · USD"}
+                  </span>
+                )}
                 {candle ? (
                   <span
                     className={
@@ -414,23 +459,32 @@ export function TradeTerminal({ market }: { market: Market }) {
                   </span>
                 ) : (
                   <span>
-                    {feed.data
-                      ? "No executions in this period"
-                      : "Loading candles…"}
+                    {chartSource === "reference"
+                      ? reference
+                        ? "No Kraken reference candles available"
+                        : "Loading Kraken reference…"
+                      : feed.data
+                        ? "No executions in this period"
+                        : "Loading candles…"}
                   </span>
                 )}
               </div>
               <div className="chart-watermark" aria-hidden="true">
-                {market.symbol}
-                <span>/USDC</span>
+                {chartSource === "reference"
+                  ? (reference?.providerSymbol ?? `${market.symbol}/USD`)
+                  : `${market.symbol}/USDC`}
               </div>
               <TradingChart
-                marketId={market.id}
+                key={`${market.id}:${chartSource}`}
+                marketId={`${market.id}:${chartSource}`}
                 priceIncrement={ticker?.priceIncrement ?? "0.01"}
-                data={feed.data?.candles ?? []}
+                data={chartCandles}
                 pending={!feed.data}
                 interval={interval}
                 light={light}
+                source={
+                  chartSource === "reference" ? "Kraken reference" : "Exchange"
+                }
               />
             </TabsContent>
             <TabsContent value="info">

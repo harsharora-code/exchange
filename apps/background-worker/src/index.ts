@@ -9,7 +9,9 @@ import {
 import { redisKey } from "@repo/redis/streams";
 import { publishMarketMessage } from "@repo/redis/market";
 import { closeRedis } from "@repo/redis/client";
+import { startReferenceMarketFeed } from "./reference-market";
 const prisma = getPrisma();
+const referenceFeed = startReferenceMarketFeed();
 const settings = {
   connection: createJobConnection(true),
   prefix: redisKey("bull"),
@@ -60,12 +62,13 @@ await getJobQueues().maintenance.upsertJobScheduler(
   },
 );
 console.log(
-  "Background worker started: BullMQ local emails and 5-second market clock. No external email is sent.",
+  "Background worker started: BullMQ local emails, 5-second market clock, and read-only Kraken reference prices.",
 );
 let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
+  await referenceFeed.close();
   await Promise.all([email.close(), maintenance.close()]);
   await closeJobQueues();
   await closeRedis();

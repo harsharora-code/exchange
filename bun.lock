@@ -21,6 +21,7 @@
         "@repo/db": "workspace:*",
         "@repo/jobs": "workspace:*",
         "@repo/redis": "workspace:*",
+        "ws": "8.23.1",
       },
       "devDependencies": {
         "@types/node": "26.4.1",

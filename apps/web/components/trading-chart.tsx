@@ -9,8 +9,15 @@ import {
   type IChartApi,
   type ISeriesApi,
 } from "lightweight-charts";
-import type { PublicCandle } from "@repo/db/market-types";
 import { priceDigits } from "@/lib/exchange/market-data";
+type ChartCandle = {
+  time: number;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume: string;
+};
 export function TradingChart({
   data,
   marketId,
@@ -18,13 +25,15 @@ export function TradingChart({
   pending = false,
   interval,
   light = false,
+  source = "Exchange",
 }: {
-  data: PublicCandle[];
+  data: ChartCandle[];
   marketId: string;
   priceIncrement: string;
   pending?: boolean;
   interval: string;
   light?: boolean;
+  source?: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const current = useRef<{
@@ -138,13 +147,15 @@ export function TradingChart({
         ref={container}
         className="trading-chart"
         role="img"
-        aria-label={`Exchange candlestick chart, ${interval} interval. ${data.length} candles${data.at(-1) ? `, last close ${data.at(-1)!.close}` : ""}.`}
+        aria-label={`${source} candlestick chart, ${interval} interval. ${data.length} candles${data.at(-1) ? `, last close ${data.at(-1)!.close}` : ""}.`}
       />
       {!data.length && (
         <div className="chart-empty">
           {pending
-            ? "Loading exchange candles…"
-            : "No trades in this period yet."}
+            ? `Loading ${source.toLowerCase()} candles…`
+            : source === "Exchange"
+              ? "No trades in this period yet."
+              : "No reference candles available."}
         </div>
       )}
     </div>

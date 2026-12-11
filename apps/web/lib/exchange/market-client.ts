@@ -1,4 +1,8 @@
 import type { MarketQuery, PublicMarketSnapshot } from "@repo/db/market-types";
+import type {
+  ReferenceCandleMessage,
+  ReferenceTickerMessage,
+} from "@repo/db/reference-market";
 
 type Socket = Pick<
   WebSocket,
@@ -90,7 +94,95 @@ export function createMarketClient(options: {
           Date.parse(snapshot.asOf) < Date.parse(previous.asOf)))
     )
       return;
-    update({ data: snapshot, error: "" });
+    const reference =
+      snapshot.reference ??
+      (previous?.marketId === snapshot.marketId &&
+      previous.interval === snapshot.interval
+        ? previous.reference
+        : null);
+    update({ data: { ...snapshot, reference }, error: "" });
+  }
+  function applyReference(
+    message: ReferenceTickerMessage | ReferenceCandleMessage,
+  ) {
+    const previous = state.data;
+    if (
+      !previous ||
+      message.version !== 1 ||
+      previous.marketId !== message.marketId ||
+      message.marketId !== options.query.marketId ||
+      message.source !== "Kraken Spot" ||
+      typeof message.providerSymbol !== "string" ||
+      message.providerSymbol.length > 16 ||
+      !Number.isFinite(Date.parse(message.asOf))
+    )
+      return false;
+    if (message.type === "REFERENCE_TICKER") {
+      if (
+        !Number.isFinite(Number(message.lastPrice)) ||
+        (message.bid !== null && !Number.isFinite(Number(message.bid))) ||
+        (message.ask !== null && !Number.isFinite(Number(message.ask)))
+      )
+        return false;
+      update({
+        data: {
+          ...previous,
+          reference: {
+            source: message.source,
+            marketId: message.marketId,
+            providerSymbol: message.providerSymbol,
+            quoteCurrency: "USD",
+            interval: previous.interval,
+            asOf: message.asOf,
+            lastPrice: message.lastPrice,
+            bid: message.bid,
+            ask: message.ask,
+            candles: previous.reference?.candles ?? [],
+          },
+        },
+        error: "",
+      });
+      return true;
+    }
+    if (
+      !message.candle ||
+      message.interval !== previous.interval ||
+      !Number.isFinite(message.candle.time) ||
+      ![
+        message.candle.open,
+        message.candle.high,
+        message.candle.low,
+        message.candle.close,
+        message.candle.volume,
+      ].every((value) => Number.isFinite(Number(value)))
+    )
+      return false;
+    const candles = [...(previous.reference?.candles ?? [])];
+    const index = candles.findIndex(
+      (candle) => candle.time === message.candle.time,
+    );
+    if (index < 0) candles.push(message.candle);
+    else candles[index] = message.candle;
+    candles.sort((left, right) => left.time - right.time);
+    update({
+      data: {
+        ...previous,
+        reference: {
+          source: message.source,
+          marketId: message.marketId,
+          providerSymbol: message.providerSymbol,
+          quoteCurrency: "USD",
+          interval: message.interval,
+          asOf: message.asOf,
+          lastPrice: previous.reference?.lastPrice ?? message.candle.close,
+          bid: previous.reference?.bid ?? null,
+          ask: previous.reference?.ask ?? null,
+          candles: candles.slice(-300),
+        },
+      },
+      error: "",
+    });
+    return true;
   }
   function drop() {
     cancelDeadline?.();
@@ -179,7 +271,15 @@ export function createMarketClient(options: {
       target.onmessage = (event) => {
         if (!current()) return;
         try {
-          apply(JSON.parse(String(event.data)));
+          const message = JSON.parse(String(event.data));
+          if (
+            message?.type === "REFERENCE_TICKER" ||
+            message?.type === "REFERENCE_CANDLE"
+          ) {
+            if (!applyReference(message)) return;
+          } else {
+            apply(message);
+          }
           received = true;
           retries = 0;
           cancelDeadline?.();
