@@ -857,6 +857,11 @@ p {
   width: 11px;
   height: 2px;
 }
+.book-panel-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .book-toolbar select {
   background: var(--secondary);
   color: var(--muted-foreground);
@@ -960,6 +965,11 @@ p {
   display: block;
   width: 58.4%;
   background: #30bf9180;
+}
+.book-demo-note {
+  padding: 6px 12px;
+  color: var(--muted-foreground);
+  font-size: 9px;
 }
 .recent-trade {
   display: grid;

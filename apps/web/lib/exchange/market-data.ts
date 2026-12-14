@@ -5,7 +5,7 @@ export type Market = {
   icon: string;
   color: string;
 };
-/** Display metadata only. Prices, statistics, trades and candles come from the exchange. */
+/** Asset display metadata; demo chart candles are generated separately. */
 export const markets: Market[] = [
   {
     id: "BTC_USDC",

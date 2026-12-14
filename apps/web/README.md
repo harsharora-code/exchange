@@ -25,7 +25,7 @@ Open `http://localhost:3000`. Create an account through `/signup`; there is no s
 - `/settings`: authenticated profile editing and logout.
 - Dark/light themes, keyboard market search (`Ctrl/Cmd+K`), accessible Radix dialogs and tabs, mobile layouts, loading/error/empty states.
 
-The order book, last exchange trade, volumes and recent trades reflect this exchange's committed orders and executions. Markets without executions show no exchange price and no locally generated candles. The chart also offers a separate Kraken Spot USD reference feed; it is clearly labeled and never supplies prices to the local order book, matching engine, order form or balances.
+The exchange's last trade, volumes, and recent trades reflect committed local executions. The chart and order book open in a clearly labeled **Demo** view with 200 simulated candles per market and interval plus synthetic bid/ask depth. Demo levels are display-only and cannot prefill an order. Switch to **Exchange** for candles and order-book levels from committed local activity, or to **Kraken USD** for the separate external reference chart. Demo and Kraken prices never enter local matching or balances.
 
 ## Exchange integration
 

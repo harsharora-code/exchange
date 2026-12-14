@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   ChevronDown,
@@ -19,6 +19,11 @@ import type {
 } from "@repo/db/market-types";
 import { AssetIcon } from "./asset-icon";
 import { TradingChart } from "./trading-chart";
+import {
+  makeDemoCandles,
+  makeDemoOrderBook,
+  type DemoOrderBook,
+} from "@/lib/exchange/demo-market-data";
 import { OrderForm } from "./order-form";
 import { AccountActivity } from "./account-activity";
 import { Button } from "./ui/button";
@@ -40,6 +45,7 @@ function OrderBook({
   market,
   snapshot,
   ticker,
+  demoBook,
   group,
   onGroup,
   onSelect,
@@ -47,54 +53,82 @@ function OrderBook({
   market: Market;
   snapshot: PublicMarketSnapshot | null;
   ticker: PublicTicker | null;
+  demoBook: DemoOrderBook | null;
   group: string;
   onGroup: (value: string) => void;
   onSelect: (price: string) => void;
 }) {
   const [view, setView] = useState("both");
   const steps = groupingSteps(ticker?.priceIncrement ?? "0.01");
+  const book = demoBook ?? snapshot?.book;
   const rows = (side: "ask" | "bid") => {
     let levels =
-      (side === "ask" ? snapshot?.book?.asks : snapshot?.book?.bids)?.slice(
+      (side === "ask" ? book?.asks : book?.bids)?.slice(
         0,
         view === "both" ? 9 : 18,
       ) ?? [];
     if (!levels.length)
       return (
         <div className="book-empty">
-          {snapshot
-            ? `No ${side === "ask" ? "asks" : "bids"} yet`
-            : "Loading order book…"}
+          {demoBook
+            ? "Demo depth unavailable"
+            : snapshot
+              ? `No ${side === "ask" ? "asks" : "bids"} yet`
+              : "Loading order book…"}
         </div>
       );
     const max = Math.max(...levels.map((level) => Number(level[2])));
     if (side === "ask") levels = [...levels].reverse();
-    return levels.map((level: PublicBookLevel) => (
-      <button
-        className={`book-row ${side}`}
-        key={level[0]}
-        onClick={() => onSelect(level[0])}
-        aria-label={`Use price ${level[0]}`}
-      >
-        <span
-          className="book-bar"
-          style={{ width: `${max ? (Number(level[2]) * 100) / max : 0}%` }}
-        />
-        <span>{level[0]}</span>
-        <span>{level[1]}</span>
-        <span>{level[2]}</span>
-      </button>
-    ));
+    return levels.map((level: PublicBookLevel) => {
+      const content = (
+        <>
+          <span
+            className="book-bar"
+            style={{ width: `${max ? (Number(level[2]) * 100) / max : 0}%` }}
+          />
+          <span>{level[0]}</span>
+          <span>{level[1]}</span>
+          <span>{level[2]}</span>
+        </>
+      );
+      return demoBook ? (
+        <div
+          className={`book-row ${side}`}
+          key={level[0]}
+          aria-label={`Simulated ${side} price ${level[0]}, size ${level[1]}`}
+        >
+          {content}
+        </div>
+      ) : (
+        <button
+          className={`book-row ${side}`}
+          key={level[0]}
+          onClick={() => onSelect(level[0])}
+          aria-label={`Use price ${level[0]}`}
+        >
+          {content}
+        </button>
+      );
+    });
   };
+  const bidTotal = Number(book?.bids.at(-1)?.[2] ?? 0);
+  const askTotal = Number(book?.asks.at(-1)?.[2] ?? 0);
+  const bidPercent =
+    bidTotal + askTotal > 0
+      ? Math.round((bidTotal / (bidTotal + askTotal)) * 100)
+      : 50;
   return (
     <section className="order-book panel">
       <Tabs defaultValue="book">
         <div className="panel-tab-header">
           <TabsList className="plain-tabs">
-            <TabsTrigger value="book">Order book</TabsTrigger>
+            <TabsTrigger value="book">Book</TabsTrigger>
             <TabsTrigger value="trades">Trades</TabsTrigger>
           </TabsList>
-          <Info size={13} className="muted" />
+          <div className="book-panel-meta">
+            {demoBook && <span className="sample-label">SIMULATED</span>}
+            <Info size={13} className="muted" />
+          </div>
         </div>
         <TabsContent value="book">
           <div className="book-toolbar">
@@ -135,16 +169,31 @@ function OrderBook({
           <div className="book-columns">
             <span>Price (USDC)</span>
             <span>Size ({market.symbol})</span>
-            <span>Total</span>
+            <span>Total ({market.symbol})</span>
           </div>
           {view !== "bids" && <div className="book-rows">{rows("ask")}</div>}
-          <div className={`book-mid ${changeClass(ticker?.changePercent24h)}`}>
+          <div
+            className={`book-mid ${demoBook ? "muted" : changeClass(ticker?.changePercent24h)}`}
+          >
             <strong>
-              {marketNumber(ticker?.lastPrice, ticker?.priceIncrement)}
+              {marketNumber(
+                demoBook?.midPrice ?? ticker?.lastPrice,
+                ticker?.priceIncrement,
+              )}
             </strong>
-            <span>Last trade</span>
+            <span>{demoBook ? "Demo midpoint" : "Last trade"}</span>
           </div>
           {view !== "asks" && <div className="book-rows">{rows("bid")}</div>}
+          <div
+            className="book-ratio"
+            aria-label={`${demoBook ? "Simulated " : ""}book depth ${bidPercent}% bids and ${100 - bidPercent}% asks`}
+          >
+            <span>{bidPercent}%</span>
+            <div>
+              <span style={{ width: `${bidPercent}%` }} />
+            </div>
+            <span>{100 - bidPercent}%</span>
+          </div>
         </TabsContent>
         <TabsContent value="trades">
           <div className="book-columns">
@@ -152,6 +201,11 @@ function OrderBook({
             <span>Size ({market.symbol})</span>
             <span>Time</span>
           </div>
+          {demoBook && (
+            <div className="book-demo-note">
+              Showing exchange trades; demo depth above is simulated.
+            </div>
+          )}
           {snapshot?.trades.length ? (
             snapshot.trades.map((trade) => (
               <div key={trade.id} className="recent-trade">
@@ -181,9 +235,9 @@ function OrderBook({
 
 export function TradeTerminal({ market }: { market: Market }) {
   const [interval, setInterval] = useState<CandleInterval>("1H");
-  const [chartSource, setChartSource] = useState<"exchange" | "reference">(
-    "exchange",
-  );
+  const [chartSource, setChartSource] = useState<
+    "demo" | "exchange" | "reference"
+  >("demo");
   const [clock, setClock] = useState(Date.now());
   const [group, setGroup] = useState("");
   const [selectedPrice, setSelectedPrice] = useState<{ value: string } | null>(
@@ -204,12 +258,28 @@ export function TradeTerminal({ market }: { market: Market }) {
     catalog.markets.find((item) => item.id === market.id)?.ticker ??
     null;
   const reference = feed.data?.reference;
+  const demoCandles = useMemo(
+    () => makeDemoCandles(market.id, interval),
+    [market.id, interval],
+  );
+  const demoBook = useMemo(
+    () =>
+      makeDemoOrderBook(
+        market.id,
+        Number(demoCandles.at(-1)?.close),
+        ticker?.priceIncrement ?? "0.01",
+        group || ticker?.priceIncrement || "0.01",
+      ),
+    [market.id, demoCandles, ticker?.priceIncrement, group],
+  );
   const referenceIsStale =
     !reference || clock - Date.parse(reference.asOf) > 30_000;
   const chartCandles =
-    chartSource === "reference"
-      ? (reference?.candles ?? [])
-      : (feed.data?.candles ?? []);
+    chartSource === "demo"
+      ? demoCandles
+      : chartSource === "reference"
+        ? (reference?.candles ?? [])
+        : (feed.data?.candles ?? []);
   const candle = chartCandles.at(-1);
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 5_000);
@@ -376,11 +446,13 @@ export function TradeTerminal({ market }: { market: Market }) {
               </TabsList>
               <div className="chart-panel-actions">
                 <span className="sample-label">
-                  {chartSource === "exchange"
-                    ? "EXCHANGE TRADES"
-                    : referenceIsStale
-                      ? "KRAKEN REFERENCE · STALE"
-                      : "KRAKEN REFERENCE · USD"}
+                  {chartSource === "demo"
+                    ? "DEMO DATA · SIMULATED"
+                    : chartSource === "exchange"
+                      ? "EXCHANGE TRADES"
+                      : referenceIsStale
+                        ? "KRAKEN REFERENCE · STALE"
+                        : "KRAKEN REFERENCE · USD"}
                 </span>
                 <Button
                   variant="ghost"
@@ -395,6 +467,12 @@ export function TradeTerminal({ market }: { market: Market }) {
             <TabsContent value="chart">
               <div className="chart-toolbar">
                 <div className="timeframes" aria-label="Chart price source">
+                  <button
+                    onClick={() => setChartSource("demo")}
+                    className={chartSource === "demo" ? "active" : ""}
+                  >
+                    Demo
+                  </button>
                   <button
                     onClick={() => setChartSource("exchange")}
                     className={chartSource === "exchange" ? "active" : ""}
@@ -437,6 +515,9 @@ export function TradeTerminal({ market }: { market: Market }) {
                 </strong>
                 <span>·</span>
                 <span>{interval}</span>
+                {chartSource === "demo" && (
+                  <span className="muted">Simulated demo candles</span>
+                )}
                 {chartSource === "reference" && (
                   <span className={referenceIsStale ? "negative" : "positive"}>
                     {referenceIsStale ? "Reference stale" : "Kraken Spot · USD"}
@@ -459,13 +540,15 @@ export function TradeTerminal({ market }: { market: Market }) {
                   </span>
                 ) : (
                   <span>
-                    {chartSource === "reference"
-                      ? reference
-                        ? "No Kraken reference candles available"
-                        : "Loading Kraken reference…"
-                      : feed.data
-                        ? "No executions in this period"
-                        : "Loading candles…"}
+                    {chartSource === "demo"
+                      ? "Demo candle history unavailable"
+                      : chartSource === "reference"
+                        ? reference
+                          ? "No Kraken reference candles available"
+                          : "Loading Kraken reference…"
+                        : feed.data
+                          ? "No executions in this period"
+                          : "Loading candles…"}
                   </span>
                 )}
               </div>
@@ -483,7 +566,11 @@ export function TradeTerminal({ market }: { market: Market }) {
                 interval={interval}
                 light={light}
                 source={
-                  chartSource === "reference" ? "Kraken reference" : "Exchange"
+                  chartSource === "demo"
+                    ? "Simulated demo"
+                    : chartSource === "reference"
+                      ? "Kraken reference"
+                      : "Exchange"
                 }
               />
             </TabsContent>
@@ -530,6 +617,7 @@ export function TradeTerminal({ market }: { market: Market }) {
           market={market}
           snapshot={feed.data}
           ticker={ticker}
+          demoBook={chartSource === "demo" ? demoBook : null}
           group={group}
           onGroup={setGroup}
           onSelect={(value) => setSelectedPrice({ value })}
