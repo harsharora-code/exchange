@@ -10,9 +10,6 @@ docker compose up -d postgres redis
 bun run db:deploy
 bun run db:seed
 bun run dev:exchange
-```
-
-Open `http://localhost:3000`. This starts web, matching engine, DB worker, background worker and WebSocket together. HTTP orchestration lives in `apps/web/server/services/exchange-service.ts`; matching and accounting live in `apps/engine/src`. See [the engine guide](apps/engine/README.md)
 
 ## Original workspace information
 
