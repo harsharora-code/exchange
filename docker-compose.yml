@@ -18,7 +18,7 @@ services:
       POSTGRES_PASSWORD: axiom_local_dev
       POSTGRES_DB: axiom
     ports:
-      - "127.0.0.1:55432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - axiom_postgres:/var/lib/postgresql/data
     healthcheck:
