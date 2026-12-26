@@ -1,0 +1,9 @@
+.git
+**/node_modules
+**/.next
+**/.turbo
+**/.data
+**/.env
+**/.env.*
+**/*.sqlite*
+packages/db/src/generated/prisma

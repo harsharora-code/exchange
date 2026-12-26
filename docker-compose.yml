@@ -3,7 +3,7 @@ services:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "127.0.0.1:6379:6379"
+      - "6379:6379"
     volumes:
       - axiom_redis:/data
     healthcheck:
@@ -18,7 +18,7 @@ services:
       POSTGRES_PASSWORD: axiom_local_dev
       POSTGRES_DB: axiom
     ports:
-      - "127.0.0.1:5432:5432"
+      - "5432:5432"
     volumes:
       - axiom_postgres:/var/lib/postgresql/data
     healthcheck:
@@ -26,6 +26,27 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+  websocket:
+    build:
+      context: .
+      dockerfile: apps/websocket/Dockerfile
+    environment:
+      WEBSOCKET_HOST: 0.0.0.0
+      WEBSOCKET_PORT: "8081"
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      DATABASE_URL: postgresql://axiom:axiom_local_dev@postgres:5432/axiom?schema=public
+      REDIS_URL: redis://redis:6379
+      REDIS_NAMESPACE: ${REDIS_NAMESPACE:-}
+      AUTH_DB_PATH: /app-auth/auth.sqlite
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - "${AUTH_DATA_DIR:-./apps/web/.data}:/app-auth"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
 volumes:
   axiom_redis:
   axiom_postgres:
